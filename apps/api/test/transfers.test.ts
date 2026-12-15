@@ -201,6 +201,20 @@ describe("zip", () => {
     expect(response.json().message).toMatch(/limit/i);
   });
 
+  test("zip/check reports size and cap without streaming an archive", async () => {
+    const ok = await ro.get(`${base}/zip/check`, { query: { path: "zipme" } });
+    expect(ok.json()).toEqual({ files: 2, bytes: 10 });
+    expect((await ro.get(`${base}/zip/check`, { query: { path: "bulk" } })).json().code).toBe("ZIP_TOO_LARGE");
+  });
+
+  test("denied reads are audited", async () => {
+    const outsider = await h.user(admin, "denied-reader");
+    await outsider.get(`${base}/download`, { query: { path: "hello.txt" } });
+    await outsider.get(`${base}/zip`, { query: { path: "zipme" } });
+    const rows = (await h.pool.query("SELECT action FROM audit_log WHERE username='denied-reader' AND result='denied' ORDER BY id")).rows.map(r => r.action);
+    expect(rows).toEqual(["download", "download.zip"]);
+  });
+
   test("needs a Grant and a real folder", async () => {
     const stranger = await h.user(admin, "zip-stranger");
     expect((await stranger.get(`${base}/zip`, { query: { path: "zipme" } })).statusCode).toBe(403);
