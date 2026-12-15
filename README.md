@@ -4,6 +4,8 @@ A self-hosted web drive for SFTP servers. Admins define **Connections**; **Users
 
 ## Run
 
+Full deployment runbook (HTTPS, operations, backup, troubleshooting): [docs/deploy.md](docs/deploy.md).
+
 ```sh
 mkdir secrets
 node -e "require('fs').writeFileSync('secrets/master_key', require('crypto').randomBytes(32))"   # back this file up separately
