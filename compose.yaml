@@ -1,0 +1,94 @@
+# Heapstash — SFTP web drive.
+#   docker compose up -d                       web + api + postgres  (http://localhost:8080)
+#   docker compose --profile dev up -d         + demo SFTP server (host sftp-demo, user demo / password demo, folder /upload)
+#   docker compose --profile https up -d       + Caddy TLS proxy on :443 (set SITE_ADDRESS, COOKIE_SECURE=true, TRUST_PROXY_HOPS=2)
+# Required: MASTER_KEY_FILE (32 raw bytes) and, on first boot, ADMIN_USERNAME + ADMIN_BOOTSTRAP_PASSWORD. See README.md.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: heapstash
+      POSTGRES_USER: heapstash
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-heapstash-dev}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U heapstash -d heapstash"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      DATABASE_URL: postgres://heapstash:${POSTGRES_PASSWORD:-heapstash-dev}@postgres:5432/heapstash
+      MASTER_KEY_FILE: /run/secrets/master_key
+      PORT: 3000
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
+      ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+      SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-30}
+      SFTP_SESSION_CAP: ${SFTP_SESSION_CAP:-5}
+      ZIP_CAP_BYTES: ${ZIP_CAP_BYTES:-5368709120}
+    secrets:
+      - master_key
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # Demo SFTP server for development: add a Connection to host "sftp-demo", port 22, user "demo", password "demo", root path "/upload".
+  sftp-demo:
+    image: atmoz/sftp:alpine
+    profiles: ["dev"]
+    command: demo:demo:::upload
+    ports:
+      - "127.0.0.1:2222:22"
+
+  # TLS-terminating proxy. Never expose the plain-HTTP web port when using this with COOKIE_SECURE=true.
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["https"]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      web:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  caddy-data:
+  caddy-config:
+
+secrets:
+  master_key:
+    file: ${MASTER_KEY_FILE:?Set MASTER_KEY_FILE to a 32-byte secret file}
