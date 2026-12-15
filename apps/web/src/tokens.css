@@ -1,0 +1,101 @@
+/* Heapst@sh Flint Console design tokens. Loaded before style.css.
+   Flint dark is the default. Light applies when <html data-theme="light"> (set before first paint by index.html).
+   Type and gutters use rem so browser text zoom scales them. 1rem = 16px. */
+:root {
+  /* Flint dark */
+  color-scheme: dark;
+  --bg: #1d1d1b;            /* canvas */
+  --surface: #242422;       /* raised surface */
+  --surface-2: #383834;     /* selection, hover */
+  --border: #3b3b37;        /* separators */
+  --border-strong: #3b3b37;
+  --border-control: #a3a399;/* control edges, >= 3:1 on both surfaces */
+  --text: #efefe9;
+  --muted: #b3b3aa;
+  --accent: #efefe9;        /* inverse primary: text colour as fill */
+  --accent-hover: #ffffff;
+  --accent-text: #1d1d1b;
+  --accent-soft: #383834;
+  --danger: #ffb7a9;
+  --danger-soft: #3a2420;
+  --danger-text: #2b0b09;   /* label on solid danger fill */
+  --warn: #f0c36a;
+  --warn-soft: #382c12;
+  --ok: #6fd08c;
+  --ok-soft: #16301f;
+  --info-soft: #383834;
+  --scrim: rgba(0, 0, 0, 0.6);
+  --shadow-overlay: 0 8px 24px rgba(0, 0, 0, 0.5);
+
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --text-small: 0.6875rem;  /* 11px secondary */
+  --text-body: 0.75rem;     /* 12px body and file labels */
+  --text-title: 0.875rem;   /* 14px section titles */
+  --text-page: 1.25rem;     /* 20px page titles, wordmark */
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-strong: 600;
+  --leading: 1.5;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --gutter: 1.375rem;       /* 22px desktop */
+  --radius-sm: 4px;
+  --radius-control: 4px;
+  --radius-lg: 8px;
+  --size-control: 2.5rem;
+  --size-touch: 2.75rem;    /* 44px */
+  --size-row: 3.75rem;      /* 60px list row */
+  --size-sidebar: 248px;
+  --size-auth: 25rem;
+  --size-bp-mobile: 800px;
+
+  --z-sticky: 2;
+  --z-transfers: 30;
+  --z-drop: 40;
+  --z-overlay: 50;
+  --z-menu: 60;
+  --z-scrim: 65;
+  --z-nav: 70;
+  --duration-fast: 100ms;
+  --duration-base: 150ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* legacy names used by style.css */
+  --radius: var(--radius-control);
+  --shadow: var(--shadow-overlay);
+  --font: var(--font-mono);
+  --mono: var(--font-mono);
+  --sidebar-w: var(--size-sidebar);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #fdfdfb;
+  --surface: #f5f5f1;
+  --surface-2: #e7e7e0;
+  --border: #dbdbd4;
+  --border-strong: #dbdbd4;
+  --border-control: #686862;
+  --text: #272722;
+  --muted: #60605a;
+  --accent: #272722;
+  --accent-hover: #000000;
+  --accent-text: #fdfdfb;
+  --accent-soft: #e7e7e0;
+  --danger: #922d23;
+  --danger-soft: #f7e6e3;
+  --danger-text: #ffffff;
+  --warn: #7a5000;
+  --warn-soft: #fdf3dc;
+  --ok: #1d6b38;
+  --ok-soft: #e3f4e8;
+  --info-soft: #e7e7e0;
+  --scrim: rgba(29, 29, 27, 0.45);
+  --shadow-overlay: 0 8px 24px rgba(29, 29, 27, 0.18);
+}
+@media (max-width: 800px) { :root { --gutter: 0.875rem; } }
+::selection { background: var(--surface-2); color: var(--text); }
+.num, td.num, .col-size, .col-mod { font-variant-numeric: tabular-nums; }

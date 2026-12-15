@@ -1,13 +1,34 @@
-import { useState, type FormEvent } from "react";
-import { HardDrive } from "lucide-react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ActionDialog, Alert, Field, Spinner } from "./components/ui";
-import { api, errorMessage, setCsrfToken, type Session, type SessionUser } from "./api";
+import { Wordmark } from "./components/Wordmark";
+import { ThemeToggle } from "./theme";
+import { ApiError, api, errorMessage, setCsrfToken, type Session, type SessionUser } from "./api";
+
+function AuthFrame({ children, onSubmit }: { children: ReactNode; onSubmit: (e: FormEvent) => void }) {
+  return (
+    <main className="auth">
+      <div className="auth-top"><ThemeToggle /></div>
+      <form className="auth-card" onSubmit={onSubmit} noValidate>
+        <div className="brand"><Wordmark caret /></div>
+        {children}
+      </form>
+    </main>
+  );
+}
+
+function signInHint(err: unknown): string {
+  if (err instanceof ApiError && err.status === 429) return "Wait a few minutes, then try again.";
+  if (err instanceof ApiError && err.status === 401) return "Check your username and password. If you cannot sign in, ask an Admin to reset your password.";
+  if (err instanceof ApiError && err.status === 0) return "";
+  return "Try again. If it keeps failing, ask an Admin.";
+}
 
 export function LoginScreen({ notice, onSignedIn }: { notice: string | null; onSignedIn: (s: Session) => void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; hint: string } | null>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -16,20 +37,21 @@ export function LoginScreen({ notice, onSignedIn }: { notice: string | null; onS
       const s = await api<Session>("POST", "/api/auth/login", { username: username.trim(), password }, { keepOn401: true });
       setCsrfToken(s.csrfToken);
       onSignedIn(s);
-    } catch (err) { setError(errorMessage(err)); setBusy(false); }
+    } catch (err) {
+      setError({ message: errorMessage(err), hint: signInHint(err) });
+      setPassword(""); setBusy(false);
+      passwordRef.current?.focus();
+    }
   }
   return (
-    <main className="auth">
-      <form className="auth-card" onSubmit={submit}>
-        <div className="brand"><HardDrive size={22} aria-hidden /> Heapstash</div>
+    <AuthFrame onSubmit={submit}>
         <h1>Sign in</h1>
         {notice && !error && <Alert tone="info">{notice}</Alert>}
-        {error && <Alert>{error}</Alert>}
+        {error && <Alert>{error.message}{error.hint && <> {error.hint}</>}</Alert>}
         <Field label="Username">{(id) => <input id={id} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus required data-testid="login-username" />}</Field>
-        <Field label="Password">{(id) => <input id={id} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required data-testid="login-password" />}</Field>
+        <Field label="Password">{(id) => <input id={id} ref={passwordRef} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required data-testid="login-password" />}</Field>
         <button className="btn btn-primary btn-block" type="submit" disabled={busy || !username || !password} data-testid="login-submit">{busy && <Spinner />} Sign in</button>
-      </form>
-    </main>
+    </AuthFrame>
   );
 }
 
@@ -39,7 +61,7 @@ function PasswordFields({ current, next, setCurrent, setNext, confirm, setConfir
   return (
     <>
       <Field label="Current password">{(id) => <input id={id} type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" required data-testid="new-password-current" />}</Field>
-      <Field label="New password" hint="At least 12 characters.">{(id) => <input id={id} type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" minLength={12} required data-testid="new-password-next" />}</Field>
+      <Field label="New password" hint="At least 12 characters and different from the current password.">{(id) => <input id={id} type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" required data-testid="new-password-next" />}</Field>
       <Field label="Confirm new password">{(id) => <input id={id} type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" required />}</Field>
     </>
   );
@@ -67,17 +89,14 @@ export function ForcedPasswordChange({ user, onChanged, onSignOut }: { user: Ses
     catch (err) { setError(errorMessage(err)); setBusy(false); }
   }
   return (
-    <main className="auth">
-      <form className="auth-card" onSubmit={submit}>
-        <div className="brand"><HardDrive size={22} aria-hidden /> Heapstash</div>
+    <AuthFrame onSubmit={submit}>
         <h1>Change your password</h1>
         <p className="muted">Signed in as {user.username}. You must choose a new password before continuing.</p>
         {error && <Alert>{error}</Alert>}
         <PasswordFields {...{ current, next, confirm, setCurrent, setNext, setConfirm }} />
         <button className="btn btn-primary btn-block" type="submit" disabled={busy || !current || !next} data-testid="new-password-submit">{busy && <Spinner />} Change password</button>
         <button className="btn btn-quiet btn-block" type="button" onClick={onSignOut}>Sign out</button>
-      </form>
-    </main>
+    </AuthFrame>
   );
 }
 

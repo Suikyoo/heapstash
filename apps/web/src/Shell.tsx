@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { HardDrive, KeyRound, LogOut, Menu, ScrollText, Server, ShieldCheck, Users, X } from "lucide-react";
 import { api, type Connection, type SessionUser } from "./api";
 import { ChangePasswordDialog } from "./Auth";
+import { Wordmark } from "./components/Wordmark";
+import { ThemeToggle } from "./theme";
 import { Browser } from "./browser/Browser";
 import { TransfersPanel } from "./browser/TransfersPanel";
 import { AccessPage } from "./admin/Access";
@@ -62,12 +64,12 @@ export function Shell({ user, onSignOut }: { user: SessionUser; onSignOut: () =>
     <div className={`shell${navOpen ? " nav-open" : ""}`}>
       <header className="topbar">
         <button className="icon-btn" onClick={() => setNavOpen(true)} aria-label="Open navigation"><Menu size={20} /></button>
-        <span className="brand"><HardDrive size={18} aria-hidden /> Heapstash</span>
+        <span className="brand"><Wordmark /></span>
       </header>
       <div className="scrim" onClick={() => setNavOpen(false)} />
       <aside className="sidebar" aria-label="Navigation">
         <div className="sidebar-head">
-          <a className="brand" href="#/"><HardDrive size={20} aria-hidden /> Heapstash</a>
+          <a className="brand" href="#/"><Wordmark /></a>
           <button className="icon-btn only-mobile" onClick={() => setNavOpen(false)} aria-label="Close navigation"><X size={18} /></button>
         </div>
         <nav className="nav-scroll">
@@ -106,6 +108,7 @@ export function Shell({ user, onSignOut }: { user: SessionUser; onSignOut: () =>
         <div className="sidebar-foot">
           <div className="who" title={user.username}>{user.username}{user.isAdmin && <span className="tag">Admin</span>}</div>
           <button className="btn btn-quiet btn-block left" onClick={() => setPwOpen(true)}><KeyRound size={16} /> Change password</button>
+          <ThemeToggle withLabel />
           <button className="btn btn-quiet btn-block left" onClick={onSignOut} data-testid="sign-out"><LogOut size={16} /> Sign out</button>
         </div>
       </aside>

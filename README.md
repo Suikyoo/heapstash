@@ -21,10 +21,16 @@ Losing the master key means every Connection credential must be re-entered.
 
 ## Tests
 
-`npm test --workspace @heapstash/api` — runs the HTTP API against a real Postgres and a real disposable SFTP server started via Docker (`postgres:17-alpine`, `atmoz/sftp:alpine`). The web UI was smoke-tested manually in a browser (sign-in, forced password change, add Connection + trust host key, grant, upload, download, delete with confirm); there is no automated browser suite yet.
+`npm test --workspace @heapstash/api` — runs the HTTP API against a real Postgres and a real disposable SFTP server started via Docker (`postgres:17-alpine`, `atmoz/sftp:alpine`). Browser journeys live in `e2e/` (Playwright, Chromium) and run against a disposable stack: `cd e2e && npm install && npx playwright install chromium && npm test`. The run builds and starts its own compose project `heapstash-e2e` (web on port 18181, own volumes and master key), then removes it. Set `E2E_KEEP_STACK=1` to keep it, or `E2E_BASE_URL` to target a stack you already run (never a live one: tests create Users). Covered so far: sign-in, required password change, theme, typography, narrow viewports. Other screens stay manually smoke-tested (add Connection + trust host key, grant, upload, download, delete) until their Flint tickets land.
+
+UI snapshots under `e2e/tests/__snapshots__` are recorded on Windows with Chromium; regenerate with `npx playwright test -u` after an intended visual change.
 
 ## Deviations from the spec
 
 - The API uses plain `pg` queries with ordered SQL migrations, not Drizzle; the web app uses a small `useAsync` hook and plain CSS, not TanStack Query or Tailwind.
 - The `dev` profile adds the demo SFTP server only (no hot-reload bind mounts).
-- No automated browser smoke suite yet (manual smoke only).
+- Browser tests cover only sign-in and the required password change (ticket #19). The browser, admin and transfer screens are still manual-smoke only.
+
+## Third-party assets
+
+IBM Plex Mono (SIL Open Font License 1.1) is bundled through `@fontsource/ibm-plex-mono`. The license ships at `/licenses/IBM-Plex-Mono-OFL.txt`.

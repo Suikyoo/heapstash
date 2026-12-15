@@ -1,6 +1,14 @@
 {
   "name": "heapstash",
   "private": true,
-  "workspaces": ["apps/api", "apps/web"],
-  "scripts": { "dev": "npm run dev --workspace @heapstash/api", "build": "npm run build --workspace @heapstash/api && npm run build --workspace @heapstash/web", "start": "npm run start --workspace @heapstash/api" }
+  "workspaces": [
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @heapstash/api",
+    "build": "npm run build --workspace @heapstash/api && npm run build --workspace @heapstash/web",
+    "start": "npm run start --workspace @heapstash/api",
+    "test:e2e": "npm test --prefix e2e"
+  }
 }
