@@ -39,7 +39,7 @@ describe("adding and trusting a Connection", () => {
     expect(refused.json().fingerprint).toMatch(/^SHA256:/);
 
     const probe = (await admin.post(`/api/connections/${id}/test`)).json();
-    expect(probe).toMatchObject({ connected: true, hostKeyStatus: "unconfirmed", pinnedFingerprint: null });
+    expect(probe).toMatchObject({ connected: false, code: "HOST_KEY_UNCONFIRMED", hostKeyStatus: "unconfirmed", pinnedFingerprint: null });
     expect(probe.fingerprint).toBe(refused.json().fingerprint);
 
     const wrong = await admin.post(`/api/connections/${id}/confirm-host-key`, { fingerprint: "SHA256:" + "A".repeat(43) });
@@ -51,18 +51,20 @@ describe("adding and trusting a Connection", () => {
     expect((await admin.post(`/api/connections/${id}/test`)).json()).toMatchObject({ connected: true, hostKeyStatus: "trusted" });
   });
 
-  test("test reports bad credentials and unreachable servers without trusting anything", async () => {
-    const bad = await newConnection({ credential: { type: "password", value: "wrong" } });
-    const result = (await admin.post(`/api/connections/${bad.json().id}/test`)).json();
-    expect(result).toMatchObject({ connected: false, code: "REMOTE_AUTH_FAILED" });
-    expect(result.fingerprint).toMatch(/^SHA256:/);
+  test("test never authenticates against an unconfirmed server, and reports bad credentials once the key is trusted", async () => {
+    const bad = (await newConnection({ credential: { type: "password", value: "wrong" } })).json().id;
+    const first = (await admin.post(`/api/connections/${bad}/test`)).json();
+    // Stops at the host key: the (wrong) credential was never offered to the server.
+    expect(first).toMatchObject({ connected: false, code: "HOST_KEY_UNCONFIRMED", hostKeyStatus: "unconfirmed" });
+    await admin.post(`/api/connections/${bad}/confirm-host-key`, { fingerprint: first.fingerprint });
+    expect((await admin.post(`/api/connections/${bad}/test`)).json()).toMatchObject({ connected: false, code: "REMOTE_AUTH_FAILED", hostKeyStatus: "trusted" });
     const down = await newConnection({ port: 1 });
     expect((await admin.post(`/api/connections/${down.json().id}/test`)).json()).toMatchObject({ connected: false, code: "REMOTE_UNREACHABLE" });
   });
 
   test("private keys (with or without passphrase handling) authenticate", async () => {
-    const id = (await newConnection({ credential: { type: "privateKey", value: inject("sshPrivateKey") } })).json().id;
-    expect((await admin.post(`/api/connections/${id}/test`)).json()).toMatchObject({ connected: true });
+    const id = await h.connection(admin, { credential: { type: "privateKey", value: inject("sshPrivateKey") } });
+    expect((await admin.post(`/api/connections/${id}/test`)).json()).toMatchObject({ connected: true, hostKeyStatus: "trusted" });
   });
 
   test("a changed host key blocks access until an Admin re-confirms", async () => {

@@ -23,8 +23,8 @@ export function readCredential(row: StoredConnection, masterKey: Buffer): Creden
 
 export type ConnectResult = { client: Client; sftp: SFTPWrapper; fingerprint?: string };
 
-/** Opens one SSH+SFTP session. `expected` null means "learn the key, accept nothing" (used by test/pin flow). */
-export async function openSession(conn: StoredConnection, masterKey: Buffer, opts: { acceptAnyHostKey?: boolean } = {}): Promise<ConnectResult> {
+/** Opens one SSH+SFTP session. Only a server whose host key matches the pinned fingerprint is ever authenticated against. */
+export async function openSession(conn: StoredConnection, masterKey: Buffer): Promise<ConnectResult> {
   const credential = readCredential(conn, masterKey);
   return new Promise((resolve, reject) => {
     const client = new Client();
@@ -35,7 +35,7 @@ export async function openSession(conn: StoredConnection, masterKey: Buffer, opt
       settled = true;
       client.end();
       if (error instanceof AppError) return reject(error);
-      if (observed && !opts.acceptAnyHostKey && observed !== conn.host_key_fingerprint) {
+      if (observed && observed !== conn.host_key_fingerprint) {
         return reject(conn.host_key_fingerprint
           ? conflict("The server's host key changed. An Admin must confirm the new fingerprint before this Connection can be used.", "HOST_KEY_CHANGED", { fingerprint: observed })
           : conflict("The server's host key has not been confirmed yet. An Admin must confirm its fingerprint.", "HOST_KEY_UNCONFIRMED", { fingerprint: observed }));
@@ -44,6 +44,7 @@ export async function openSession(conn: StoredConnection, masterKey: Buffer, opt
       const authFailed = /authentication methods failed/i.test(message);
       reject(new AppError(502, authFailed ? "REMOTE_AUTH_FAILED" : "REMOTE_UNREACHABLE", authFailed ? "The server rejected the Connection's credential" : `Could not reach the server: ${message}`, observed ? { fingerprint: observed } : {}));
     };
+    client.on("error", () => undefined); // errors after the first are expected noise (e.g. 'Connection lost before handshake')
     client.once("error", fail);
     client.once("ready", () => client.sftp((error, sftp) => {
       if (error) return fail(error);
@@ -60,7 +61,8 @@ export async function openSession(conn: StoredConnection, masterKey: Buffer, opt
         passphrase: credential.passphrase,
         hostVerifier: (key: Buffer | string) => {
           observed = fingerprintOf(key);
-          return !!opts.acceptAnyHostKey || observed === conn.host_key_fingerprint;
+          // Refuse before authenticating: the credential is never sent to an unconfirmed or changed host.
+          return observed === conn.host_key_fingerprint;
         },
       });
     } catch (error) { fail(error); }

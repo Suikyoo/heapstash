@@ -22,3 +22,9 @@ Losing the master key means every Connection credential must be re-entered.
 ## Tests
 
 `npm test --workspace @heapstash/api` — runs the HTTP API against a real Postgres and a real disposable SFTP server started via Docker (`postgres:17-alpine`, `atmoz/sftp:alpine`). The web UI was smoke-tested manually in a browser (sign-in, forced password change, add Connection + trust host key, grant, upload, download, delete with confirm); there is no automated browser suite yet.
+
+## Deviations from the spec
+
+- The API uses plain `pg` queries with ordered SQL migrations, not Drizzle; the web app uses a small `useAsync` hook and plain CSS, not TanStack Query or Tailwind.
+- The `dev` profile adds the demo SFTP server only (no hot-reload bind mounts).
+- No automated browser smoke suite yet (manual smoke only).

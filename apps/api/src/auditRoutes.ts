@@ -21,7 +21,7 @@ export function registerAuditRoutes(app: FastifyInstance, pool: Pool): void {
     if (q.userId) add("user_id = ?", q.userId);
     if (q.username) add("username = ?", q.username);
     if (q.connectionId) add("connection_id = ?", q.connectionId);
-    if (q.action) add("(action = ? OR action LIKE ? || '.%')", q.action);
+    if (q.action) add("(action = ? OR starts_with(action, ? || '.'))", q.action);
     if (q.result) add("result = ?", q.result);
     if (q.from) add("created_at >= ?", q.from);
     if (q.to) add("created_at <= ?", q.to);

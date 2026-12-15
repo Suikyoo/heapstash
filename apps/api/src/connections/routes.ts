@@ -96,14 +96,16 @@ export function registerConnectionRoutes(app: FastifyInstance, { pool, masterKey
     return reply.code(204).send();
   });
 
-  /** Connects accepting any host key to learn the fingerprint; never trusts it. */
+  /** Reads the server's host key without authenticating unless it already matches the pin. */
   async function probe(conn: StoredConnection) {
     try {
-      const session = await openSession(conn, masterKey, { acceptAnyHostKey: true });
+      const session = await openSession(conn, masterKey);
       session.client.end();
       return { connected: true as const, fingerprint: session.fingerprint! };
     } catch (error) {
-      if (error instanceof AppError && error.statusCode === 502) return { connected: false as const, code: error.code, message: error.message, fingerprint: error.extra.fingerprint as string | undefined };
+      if (error instanceof AppError && (error.statusCode === 502 || error.code === "HOST_KEY_UNCONFIRMED" || error.code === "HOST_KEY_CHANGED")) {
+        return { connected: false as const, code: error.code, message: error.message, fingerprint: error.extra.fingerprint as string | undefined };
+      }
       throw error;
     }
   }

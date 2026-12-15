@@ -47,7 +47,11 @@ export default async function setup(project: TestProject) {
     try { docker("exec", containers[1], "sh", "-c", "test -f /etc/ssh/ssh_host_ed25519_key && pgrep sshd"); break; }
     catch { if (attempt > 60) throw new Error("SFTP server did not start"); await sleep(1000); }
   }
-  await sleep(500);
+  // Tests probe host keys and disconnect before authenticating, which OpenSSH >= 9.8 penalises per source address.
+  try {
+    docker("exec", containers[1], "sh", "-c", "cp /etc/ssh/sshd_config /tmp/sshd_config.bak && echo 'PerSourcePenalties no' >> /etc/ssh/sshd_config && (/usr/sbin/sshd -t && kill -HUP $(pgrep -o sshd) || cp /tmp/sshd_config.bak /etc/ssh/sshd_config)");
+  } catch { /* older sshd without the option */ }
+  await sleep(1000);
 
   project.provide("pgUrl", pgUrl);
   project.provide("sftpPort", sftpPort);

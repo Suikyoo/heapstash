@@ -3,7 +3,7 @@ import {
   ArrowDown, ArrowUp, ChevronRight, Download, Eye, File, FileArchive, Folder, FolderInput, FolderOpen, FolderPlus, Link2,
   MoreHorizontal, Pencil, RefreshCw, Trash2, Upload, X,
 } from "lucide-react";
-import { ApiError, api, connUrl, errorMessage, joinPath, q, toApiError, type Connection, type Entry, type Listing } from "../api";
+import { ApiError, api, connUrl, errorMessage, joinPath, q, type Connection, type Entry, type Listing } from "../api";
 import { Alert, EmptyState, Spinner } from "../components/ui";
 import { ContextMenu, type MenuItem } from "../components/ContextMenu";
 import { formatDate, formatSize } from "../format";
@@ -121,16 +121,10 @@ export function Browser({ conn, path, isAdmin }: { conn: Connection; path: strin
   };
   const download = (e: Entry) => triggerDownload(connUrl(conn.id, "/download") + q({ path: joinPath(path, e.name) }));
   const downloadZip = async (e: Entry) => {
-    const url = connUrl(conn.id, "/zip") + q({ path: joinPath(path, e.name) });
-    const ac = new AbortController();
-    try {
-      const r = await fetch(url, { credentials: "same-origin", signal: ac.signal });
-      if (r.status !== 200) throw await toApiError(r);
-      ac.abort();
-    } catch (err) {
-      if ((err as Error).name !== "AbortError") { setNotice(errorMessage(err)); return; }
-    }
-    triggerDownload(url);
+    const query = q({ path: joinPath(path, e.name) });
+    try { await api("GET", connUrl(conn.id, "/zip/check") + query); }
+    catch (err) { setNotice(errorMessage(err)); return; }
+    triggerDownload(connUrl(conn.id, "/zip") + query);
   };
 
   async function moveNames(names: string[], dest: string) {

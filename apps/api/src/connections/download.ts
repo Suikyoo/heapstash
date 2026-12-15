@@ -6,7 +6,7 @@ import { requireGrant } from "../access.js";
 import { audit, actor } from "../audit.js";
 import { AppError, badRequest } from "../errors.js";
 import type { AppConfig } from "../config.js";
-import { type RemoteSession, type SessionPool, type StoredConnection } from "./remote.js";
+import { withRemote, type RemoteSession, type SessionPool, type StoredConnection } from "./remote.js";
 
 export function contentDisposition(kind: "attachment" | "inline", filename: string): string {
   const fallback = filename.replace(/[^\x20-\x7e]|["\\%;]/g, "_");
@@ -29,7 +29,7 @@ const PREVIEW_TYPES: Record<string, { type: string; sandbox: boolean }> = {
   gif: { type: "image/gif", sandbox: true }, webp: { type: "image/webp", sandbox: true }, svg: { type: "image/svg+xml", sandbox: true },
   pdf: { type: "application/pdf", sandbox: false },
 };
-const TEXT_EXTENSIONS = new Set(["txt", "md", "markdown", "json", "yaml", "yml", "toml", "ini", "cfg", "conf", "log", "csv", "tsv", "xml", "html", "htm", "css", "js", "mjs", "cjs", "ts", "tsx", "jsx", "py", "rb", "go", "rs", "java", "c", "h", "cpp", "hpp", "cs", "php", "sh", "bash", "zsh", "sql", "env", "gitignore", "dockerfile"]);
+const TEXT_EXTENSIONS = new Set(["txt", "md", "markdown", "json", "yaml", "yml", "toml", "ini", "cfg", "conf", "log", "csv", "tsv", "xml", "html", "htm", "css", "scss", "js", "mjs", "cjs", "ts", "tsx", "jsx", "py", "rb", "go", "rs", "java", "c", "h", "cpp", "hpp", "cs", "php", "sh", "bash", "zsh", "sql", "env", "gitignore", "dockerfile"]);
 
 export function previewTypeFor(name: string): { type: string; sandbox: boolean } | null {
   const ext = name.includes(".") ? name.split(".").at(-1)!.toLowerCase() : name.toLowerCase();
@@ -56,10 +56,26 @@ export function registerDownloadRoutes(app: FastifyInstance, { pool, sessions, c
     return reply.send(source);
   }
 
+  /** Total file bytes under a folder; throws 413 over the cap. Links are skipped. */
+  async function measureZip(remote: RemoteSession, full: string): Promise<{ files: number; bytes: number }> {
+    let bytes = 0, files = 0;
+    for await (const entry of remote.walk(full)) {
+      if (entry.kind !== "file") continue;
+      files++; bytes += entry.size;
+      if (bytes > config.zipCapBytes) throw new AppError(413, "ZIP_TOO_LARGE", `This folder is larger than the ${Math.round(config.zipCapBytes / 1024 ** 2)} MB zip limit. Download smaller parts instead.`);
+    }
+    return { files, bytes };
+  }
+
+  app.get<{ Params: { connectionId: string }; Querystring: { path?: string } }>("/api/connections/:connectionId/zip/check", async (request) => {
+    const { conn } = await requireGrant(pool, request, request.params.connectionId, "read");
+    return withRemote(sessions, conn, async remote => measureZip(remote, (await remote.resolveFolder(request.query.path ?? "")).full));
+  });
+
   async function lease(conn: StoredConnection) { return sessions.acquire(conn); }
 
   app.get<{ Params: { connectionId: string }; Querystring: { path?: string } }>("/api/connections/:connectionId/download", async (request, reply) => {
-    const { conn } = await requireGrant(pool, request, request.params.connectionId, "read");
+    const { conn } = await requireGrant(pool, request, request.params.connectionId, "read", "download");
     const path = request.query.path ?? "";
     const remote = await lease(conn);
     try {
@@ -84,7 +100,7 @@ export function registerDownloadRoutes(app: FastifyInstance, { pool, sessions, c
   });
 
   app.get<{ Params: { connectionId: string }; Querystring: { path?: string } }>("/api/connections/:connectionId/preview", async (request, reply) => {
-    const { conn } = await requireGrant(pool, request, request.params.connectionId, "read");
+    const { conn } = await requireGrant(pool, request, request.params.connectionId, "read", "preview");
     const path = request.query.path ?? "";
     const remote = await lease(conn);
     try {
@@ -106,25 +122,23 @@ export function registerDownloadRoutes(app: FastifyInstance, { pool, sessions, c
   });
 
   app.get<{ Params: { connectionId: string }; Querystring: { path?: string } }>("/api/connections/:connectionId/zip", async (request, reply) => {
-    const { conn } = await requireGrant(pool, request, request.params.connectionId, "read");
+    const { conn } = await requireGrant(pool, request, request.params.connectionId, "read", "download.zip");
     const path = request.query.path ?? "";
     const remote = await lease(conn);
     let started = false;
     try {
       const { full, rel } = await remote.resolveFolder(path);
-      let total = 0;
-      for await (const entry of remote.walk(full)) {
-        if (entry.kind === "file") total += entry.size;
-        if (total > config.zipCapBytes) throw new AppError(413, "ZIP_TOO_LARGE", `This folder is larger than the ${Math.round(config.zipCapBytes / 1024 ** 2)} MB zip limit. Download smaller parts instead.`);
-      }
+      await measureZip(remote, full);
       const archive = new ZipArchive({ zlib: { level: 1 } });
       const out = new PassThrough();
       archive.pipe(out);
       started = true;
       let finished = false;
+      let currentSource: Readable | undefined;
       const end = (ok: boolean, detail?: string) => {
         if (finished) return;
         finished = true;
+        currentSource?.destroy();
         archive.abort();
         out.destroy();
         remote.release(!ok);
@@ -140,9 +154,11 @@ export function registerDownloadRoutes(app: FastifyInstance, { pool, sessions, c
             if (entry.kind === "link") continue;
             const date = new Date(entry.mtime * 1000 || Date.now());
             if (entry.kind === "folder") { archive.append(Buffer.alloc(0), { name: `${entry.path}/`, date }); continue; }
-            const source = remote.readStream(entry.full);
+            const source = currentSource = remote.readStream(entry.full);
             await new Promise<void>((resolve, reject) => {
               source.once("error", reject);
+              archive.once("error", reject);
+              source.once("close", () => { if (finished) resolve(); });
               archive.once("entry", () => resolve());
               archive.append(source, { name: entry.path, date });
             });

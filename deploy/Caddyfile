@@ -3,7 +3,7 @@
 		timeouts {
 			# Large streamed uploads and zip downloads must not be cut off.
 			read_body 2h
-			write 2h
+			write 12h
 			idle 5m
 		}
 	}
@@ -11,7 +11,7 @@
 
 {$SITE_ADDRESS:localhost} {
 	request_body {
-		max_size 2GB
+		max_size 2GiB
 	}
 	reverse_proxy web:80 {
 		# Stream bodies in both directions; do not buffer files.

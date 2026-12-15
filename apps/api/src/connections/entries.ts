@@ -129,12 +129,15 @@ export function registerEntryRoutes(app: FastifyInstance, pool: Pool, sessions: 
     for (const path of body.data.paths) if (!validateRelative(path).length) throw badRequest("Cannot delete the root", "INVALID_PATH");
     let deleted = 0;
     for (const path of body.data.paths) {
-      deleted += await audited(request, conn, "delete", path, undefined, () => withRemote(sessions, conn, async remote => {
+      try { deleted += await audited(request, conn, "delete", path, undefined, () => withRemote(sessions, conn, async remote => {
         const { full, attrs } = await remote.resolveExisting(path);
         const count = 1 + (attrs.isDirectory() && !attrs.isSymbolicLink() ? await remote.countDescendants(full) : 0);
         await remote.removeTree(full);
         return count;
-      }));
+      })); } catch (error) {
+        if (error instanceof AppError && deleted) throw new AppError(error.statusCode, error.code, `${error.message} (${deleted} Entries were already deleted)`, { ...error.extra, deleted });
+        throw error;
+      }
     }
     return { deleted };
   });

@@ -70,6 +70,7 @@ export async function startHarness(overrides: Partial<AppConfig> = {}, options: 
       const id = created.json().id as string;
       if (opts.pin !== false) {
         const probe = (await admin.post(`/api/connections/${id}/test`)).json();
+        if (!probe.fingerprint) throw new Error(`no fingerprint: ${JSON.stringify(probe)}`);
         const confirm = await admin.post(`/api/connections/${id}/confirm-host-key`, { fingerprint: probe.fingerprint });
         if (confirm.statusCode !== 200) throw new Error(`confirm failed: ${confirm.body}`);
       }
@@ -116,6 +117,7 @@ export async function openRemote() {
     client.once("ready", resolve).once("error", reject)
       .connect({ host: "127.0.0.1", port: inject("sftpPort"), username: "user", password: "pass" });
   });
+  client.on("error", () => undefined); // the server restarts in some tests
   const sftp = await new Promise<SFTPWrapper>((resolve, reject) => client.sftp((e, s) => (e ? reject(e) : resolve(s))));
   const p = <T>(fn: (cb: (e: any, v?: T) => void) => void) => new Promise<T>((resolve, reject) => fn((e, v) => (e ? reject(e) : resolve(v as T))));
   return {

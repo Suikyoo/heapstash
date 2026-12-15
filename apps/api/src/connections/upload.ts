@@ -63,9 +63,21 @@ export function registerUploadRoutes(app: FastifyInstance, pool: Pool, sessions:
         const posixRename = () => new Promise<void>((resolve, reject) => {
           try { (remote.sftp as any).ext_openssh_rename(temp, target.full, (error: unknown) => (error ? reject(error) : resolve())); } catch (error) { reject(error); }
         });
-        try { await posixRename(); } catch { await remote.unlink(target.full); await remote.rename(temp, target.full); }
+        try { await posixRename(); }
+        catch {
+          // No atomic overwrite available: park the original, publish, then drop the original; restore it if publishing fails.
+          const backup = `${dir}/.heapstash-${randomBytes(8).toString("hex")}.part`;
+          await remote.rename(target.full, backup);
+          try { await remote.rename(temp, target.full); }
+          catch (error) { await remote.rename(backup, target.full).catch(() => undefined); throw error; }
+          await remote.unlink(backup).catch(() => undefined);
+        }
       } else {
-        await remote.rename(temp, `${dir}/${finalName}`).catch(error => { if (error instanceof AppError && error.statusCode === 502) throw conflict(`"${name}" already exists`, "NAME_CONFLICT"); throw error; });
+        try { await remote.rename(temp, `${dir}/${finalName}`); }
+        catch (error) {
+          if (await remote.lstat(`${dir}/${finalName}`).catch(() => null)) throw conflict(`"${name}" already exists`, "NAME_CONFLICT");
+          throw error;
+        }
       }
       temp = undefined;
       const finalRel = join(query.data.path, finalName);
