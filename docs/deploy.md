@@ -97,7 +97,7 @@ Back up the database and `secrets/master_key` together; either alone is not enou
 | Cannot sign in after changing `ADMIN_BOOTSTRAP_PASSWORD` | Seeding runs once. The Admin already exists. Use Administration, Users, Reset password from another Admin, or `docker compose down -v` to start empty (destroys data). |
 | Port 8080 already in use | Set `WEB_PORT` in `.env`. |
 | HTTPS sign-in loops back to the form | `COOKIE_SECURE=true` over plain HTTP, or `TRUST_PROXY_HOPS` wrong. Use the HTTPS address. |
-| 429 "Too many failed sign-in attempts" | 5 failures per username (20 per IP) in 15 minutes. Wait, or restart nothing: the limit reads the audit log. |
+| 429 "Too many failed sign-in attempts" | 5 failures per username (20 per IP) in 15 minutes. Wait 15 minutes. Restarting does not clear it: the limit is counted from the audit log. |
 | Uploads or downloads cut off behind your own proxy | Proxy buffering or timeouts. See step 3. |
 
 ## 7. Verify a deployment
