@@ -61,10 +61,38 @@ Plain HTTP is for local use only. Browsers will send the session cookie unencryp
    docker compose --profile https up -d --build --wait
    curl -fsS https://drive.example.com/api/health
    ```
-3. Do not expose `WEB_PORT` publicly. Either firewall it, or bind it to loopback by changing the `web.ports` entry in `compose.yaml` to `"127.0.0.1:${WEB_PORT:-8080}:80"`. With `COOKIE_SECURE=true` the plain-HTTP port cannot sign in anyway, but keep it closed.
+3. Do not expose `WEB_PORT` publicly. Bind it to loopback by changing the `web.ports` entry in `compose.yaml` to `"127.0.0.1:${WEB_PORT:-8080}:80"`, or remove the `ports` entry altogether. With `COOKIE_SECURE=true` the plain-HTTP port cannot sign in anyway, but keep it closed.
+
+   **A host firewall does not close a published port.** Publishing `3838:80` makes Docker write a DNAT rule in the `nat` table's PREROUTING chain that rewrites the destination to the container's address before routing. The packet is then transit traffic and traverses FORWARD, where Docker installs its own ACCEPT rules — it never enters INPUT, which is the only chain a typical host firewall filters. Verified on a NixOS host: with `networking.firewall.allowedTCPPorts` not yet containing 3838, the published port answered on every interface, including the LAN and Tailscale addresses. The same applies to ufw and firewalld unless you add rules to Docker's `DOCKER-USER` chain. **The port binding is the access control, not the firewall.**
 4. Caddy is configured in `deploy/Caddyfile` for 2 GiB bodies, 2 h body timeouts and unbuffered streaming. Certificates persist in volume `caddy-data`. With `SITE_ADDRESS=localhost` Caddy uses its own internal CA, so browsers warn.
 
 If you front Heapstash with your own proxy instead of Caddy, set `TRUST_PROXY_HOPS` to the number of proxies in front of the API, disable request and response buffering, allow bodies of at least 2 GiB, and use timeouts of at least an hour.
+
+### Behind a tunnel instead of Caddy
+
+To publish through a tunnel (Cloudflare Tunnel, Tailscale Funnel, or any proxy on its own Docker network), skip the `https` profile: the tunnel terminates TLS, so Caddy is redundant.
+
+1. Remove the `ports` entry from the `web` service. The tunnel reaches `web` over a shared Docker network by service name or alias, so no host port is needed — and per the warning in step 3, leaving it published is what actually exposes the plain-HTTP port, firewall or not.
+2. Attach `web` to the tunnel's network:
+
+   ```yaml
+   web:
+     networks:
+       default: {}            # keep: web still has to reach api
+       tunnel-net:
+         aliases: [heapstash]
+
+   networks:
+     tunnel-net:
+       external: true
+   ```
+
+   Point the tunnel's ingress at `http://heapstash:80`. Keep `default` in the list: naming any network replaces the implicit default, and dropping it cuts `web` off from `api`.
+3. In `.env` set `COOKIE_SECURE=true`. The tunnel serves HTTPS, so the session cookie must be `Secure`; leaving it `false` ships the cookie in the clear to anyone on the path.
+4. Set `TRUST_PROXY_HOPS` to the number of proxies **in front of the API that append `X-Forwarded-For`** — the tunnel daemon and the `web` nginx are two, but an edge network ahead of the daemon may add another. Do not guess: sign in, then check Administration, Audit log. The login row must show the real client address. A Docker bridge address (`172.x`) means the value is too low; an address a client could have spoofed means it is too high. Rate limiting and the audit trail are both only as honest as this number.
+5. Confirm the plain-HTTP port is gone: `docker compose ps` must show no `0.0.0.0:...->80/tcp` mapping for `web`.
+
+Large uploads and zip downloads need the same treatment as any proxy: no request or response buffering, bodies of at least 2 GiB, and timeouts of at least an hour. Cloudflare Tunnel streams by default, but the free plan caps request bodies at 100 MB, which is below this app's 2 GiB upload target — lower `UPLOAD_MAX_BYTES` to match, or expect large uploads to fail at the edge rather than in Heapstash.
 
 ## 4. After deploy: connect an SFTP server
 
