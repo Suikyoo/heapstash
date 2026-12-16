@@ -5,11 +5,11 @@ import { ActionDialog, Alert, Badge, Field, PageHeader, Spinner } from "../compo
 import { formatDate } from "../format";
 import { useAsync } from "../hooks";
 
-function PasswordField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
-  return <Field label={label} hint="At least 12 characters. The user must change it at next sign-in.">{(id) => <input id={id} type="password" value={value} onChange={(e) => onChange(e.target.value)} autoComplete="new-password" minLength={12} required />}</Field>;
+function PasswordField({ label, value, onChange, minLength }: { label: string; value: string; onChange: (v: string) => void; minLength: number }) {
+  return <Field label={label} hint={`At least ${minLength} characters. The user must change it at next sign-in.`}>{(id) => <input id={id} type="password" value={value} onChange={(e) => onChange(e.target.value)} autoComplete="new-password" minLength={minLength} required />}</Field>;
 }
 
-export function UsersPage({ self }: { self: SessionUser }) {
+export function UsersPage({ self, minPasswordLength }: { self: SessionUser; minPasswordLength: number }) {
   const list = useAsync(() => api<ManagedUser[]>("GET", "/api/admin/users"), []);
   const [dlg, setDlg] = useState<{ t: "create" } | { t: "reset" | "delete"; u: ManagedUser } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -51,17 +51,17 @@ export function UsersPage({ self }: { self: SessionUser }) {
         </table></div>
       )}
       {dlg?.t === "create" && (
-        <ActionDialog title="Add user" submitLabel="Create user" onClose={close} onDone={list.reload} disabled={!name.trim() || pw.length < 12}
+        <ActionDialog title="Add user" submitLabel="Create user" onClose={close} onDone={list.reload} disabled={!name.trim() || pw.length < minPasswordLength}
           run={async () => { await api("POST", "/api/admin/users", { username: name.trim(), password: pw, isAdmin: admin }); }}>
           <Field label="Username">{(id) => <input id={id} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" required data-testid="user-name" />}</Field>
-          <PasswordField label="Initial password" value={pw} onChange={setPw} />
+          <PasswordField label="Initial password" value={pw} onChange={setPw} minLength={minPasswordLength} />
           <label className="check"><input type="checkbox" checked={admin} onChange={(e) => setAdmin(e.target.checked)} /> Make this user an Admin</label>
         </ActionDialog>
       )}
       {dlg?.t === "reset" && (
-        <ActionDialog title={`Reset password for ${dlg.u.username}`} submitLabel="Reset password" onClose={close} onDone={list.reload} disabled={pw.length < 12}
+        <ActionDialog title={`Reset password for ${dlg.u.username}`} submitLabel="Reset password" onClose={close} onDone={list.reload} disabled={pw.length < minPasswordLength}
           run={async () => { await api("POST", `/api/admin/users/${encodeURIComponent(dlg.u.id)}/reset-password`, { password: pw }); }}>
-          <PasswordField label="New password" value={pw} onChange={setPw} />
+          <PasswordField label="New password" value={pw} onChange={setPw} minLength={minPasswordLength} />
         </ActionDialog>
       )}
       {dlg?.t === "delete" && (

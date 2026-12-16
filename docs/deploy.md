@@ -27,13 +27,15 @@ Edit `.env`:
 | Variable | Required | Meaning |
 |---|---|---|
 | `MASTER_KEY_FILE` | yes | Path to a file of exactly 32 raw bytes. Mounted as a Docker secret. Encrypts stored Connection credentials (AES-256-GCM). |
-| `ADMIN_USERNAME`, `ADMIN_BOOTSTRAP_PASSWORD` | first start only | Seeds the first Admin when the database has no Users. The Admin must change this password at first sign-in. Min 12 characters. Ignored afterwards. |
+| `ADMIN_USERNAME`, `ADMIN_BOOTSTRAP_PASSWORD` | first start only | Seeds the first Admin when the database has no Users. The Admin must change this password at first sign-in. Min `MIN_PASSWORD_LENGTH` characters (default 12). Ignored afterwards. |
 | `POSTGRES_PASSWORD` | yes in production | Defaults to `heapstash-dev`. Set a real value before the first start: changing it later does not change an existing database. |
 | `WEB_PORT` | no | Host port for plain HTTP. Default 8080. |
 | `SITE_ADDRESS`, `COOKIE_SECURE`, `TRUST_PROXY_HOPS` | HTTPS profile | See step 3. |
-| `SESSION_IDLE_MINUTES`, `SFTP_SESSION_CAP`, `ZIP_CAP_BYTES` | no | Passed through by `compose.yaml`. Defaults 30, 5, 5 GiB. |
-
-`LOGIN_MAX_FAILURES`, `LOGIN_WINDOW_MINUTES`, `UPLOAD_MAX_BYTES` and `SFTP_IDLE_SECONDS` are read by the API but `compose.yaml` does not pass them through. To change them, add them under `api.environment` in `compose.yaml`.
+| `SESSION_IDLE_MINUTES` | no | Default 30. Sign-in idle window. The session cookie's Max-Age follows it and is refreshed on each request, so a long value (for example 10080 for 7 days) also survives a browser restart. There is no absolute session cap. |
+| `LOGIN_MAX_FAILURES`, `LOGIN_WINDOW_MINUTES` | no | Defaults 5 failures per username (4x per IP) inside 15 minutes, then 429. |
+| `UPLOAD_MAX_BYTES`, `ZIP_CAP_BYTES` | no | Defaults 2 GiB per upload, 5 GiB per zip download. |
+| `SFTP_IDLE_SECONDS`, `SFTP_SESSION_CAP` | no | Defaults 60 s pooled-session idle, 5 concurrent sessions per Connection. |
+| `MIN_PASSWORD_LENGTH` | no | Default 12. Enforced by the API; the web app reads it from the session, so no rebuild. |
 
 **Back up `secrets/master_key` separately from the database.** If it is lost, every Connection credential must be re-entered. Never commit `secrets/` or `.env` (both are git-ignored).
 

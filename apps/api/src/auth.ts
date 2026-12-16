@@ -58,11 +58,14 @@ export function requireAdmin(request: FastifyRequest): SessionUser {
 }
 
 export function registerAuth(app: FastifyInstance, pool: Pool, config: AppConfig): void {
+  // Same attributes for set and clear; Max-Age follows the server idle window so the browser keeps the cookie as long as the server honours the session.
+  const cookieOptions = { path: "/", httpOnly: true, sameSite: "lax", secure: config.cookieSecure } as const;
+  const sessionCookieOptions = { ...cookieOptions, maxAge: Math.ceil(config.sessionIdleMs / 1000) };
   app.decorateRequest("user", null);
   app.decorateRequest("sessionId", null);
   app.decorateRequest("csrfToken", null);
 
-  app.addHook("onRequest", async (request) => {
+  app.addHook("onRequest", async (request, reply) => {
     const path = request.url.split("?")[0];
     if (!path.startsWith("/api/")) return;
     const token = request.cookies.session;
@@ -78,6 +81,7 @@ export function registerAuth(app: FastifyInstance, pool: Pool, config: AppConfig
         request.user = { id: row.user_id, username: row.username, isAdmin: row.is_admin, mustChangePassword: row.must_change_password };
         request.sessionId = row.id;
         request.csrfToken = row.csrf_token;
+        reply.setCookie("session", token, sessionCookieOptions); // sliding: refresh with last_seen_at
       } else {
         await pool.query("DELETE FROM sessions WHERE id=$1", [hashToken(token)]);
       }
@@ -95,7 +99,7 @@ export function registerAuth(app: FastifyInstance, pool: Pool, config: AppConfig
     }
   });
 
-  const sessionPayload = (user: SessionUser, csrfToken: string) => ({ user, csrfToken });
+  const sessionPayload = (user: SessionUser, csrfToken: string) => ({ user, csrfToken, minPasswordLength: config.minPasswordLength });
 
   app.post<{ Body: { username?: string; password?: string } }>("/api/auth/login", async (request, reply) => {
     const username = typeof request.body?.username === "string" ? request.body.username.trim() : "";
@@ -127,14 +131,14 @@ export function registerAuth(app: FastifyInstance, pool: Pool, config: AppConfig
     await pool.query("DELETE FROM sessions WHERE user_id=$1 AND last_seen_at <= now() - ($2::bigint * interval '1 millisecond')", [user.id, config.sessionIdleMs]);
     await pool.query("INSERT INTO sessions(id,user_id,csrf_token) VALUES($1,$2,$3)", [hashToken(token), user.id, csrf]);
     await audit(pool, { userId: user.id, username, ip, action: "login", result: "success" });
-    reply.setCookie("session", token, { path: "/", httpOnly: true, sameSite: "lax", secure: config.cookieSecure });
+    reply.setCookie("session", token, sessionCookieOptions);
     return sessionPayload({ id: user.id, username: user.username, isAdmin: user.is_admin, mustChangePassword: user.must_change_password }, csrf);
   });
 
   app.post("/api/auth/logout", async (request, reply) => {
     if (request.sessionId) await pool.query("DELETE FROM sessions WHERE id=$1", [request.sessionId]);
     await audit(pool, { userId: request.user?.id, username: request.user?.username, ip: request.ip, action: "logout", result: "success" });
-    reply.clearCookie("session", { path: "/" });
+    reply.clearCookie("session", cookieOptions);
     return reply.code(204).send();
   });
 

@@ -55,25 +55,25 @@ export function LoginScreen({ notice, onSignedIn }: { notice: string | null; onS
   );
 }
 
-function PasswordFields({ current, next, setCurrent, setNext, confirm, setConfirm }: {
-  current: string; next: string; confirm: string; setCurrent: (s: string) => void; setNext: (s: string) => void; setConfirm: (s: string) => void;
+function PasswordFields({ current, next, setCurrent, setNext, confirm, setConfirm, minLength }: {
+  minLength: number; current: string; next: string; confirm: string; setCurrent: (s: string) => void; setNext: (s: string) => void; setConfirm: (s: string) => void;
 }) {
   return (
     <>
       <Field label="Current password">{(id) => <input id={id} type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" required data-testid="new-password-current" />}</Field>
-      <Field label="New password" hint="At least 12 characters and different from the current password.">{(id) => <input id={id} type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" required data-testid="new-password-next" />}</Field>
+      <Field label="New password" hint={`At least ${minLength} characters and different from the current password.`}>{(id) => <input id={id} type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" required data-testid="new-password-next" />}</Field>
       <Field label="Confirm new password">{(id) => <input id={id} type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" required />}</Field>
     </>
   );
 }
 
-function validate(next: string, confirm: string): string | null {
-  if (next.length < 12) return "Use at least 12 characters for the new password.";
+function validate(next: string, confirm: string, minLength: number): string | null {
+  if (next.length < minLength) return `Use at least ${minLength} characters for the new password.`;
   if (next !== confirm) return "The new passwords do not match.";
   return null;
 }
 
-export function ForcedPasswordChange({ user, onChanged, onSignOut }: { user: SessionUser; onChanged: () => void; onSignOut: () => void }) {
+export function ForcedPasswordChange({ user, minLength, onChanged, onSignOut }: { user: SessionUser; minLength: number; onChanged: () => void; onSignOut: () => void }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -82,7 +82,7 @@ export function ForcedPasswordChange({ user, onChanged, onSignOut }: { user: Ses
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const v = validate(next, confirm);
+    const v = validate(next, confirm, minLength);
     if (v) { setError(v); return; }
     setBusy(true); setError(null);
     try { await api("POST", "/api/auth/password", { currentPassword: current, newPassword: next }); onChanged(); }
@@ -93,14 +93,14 @@ export function ForcedPasswordChange({ user, onChanged, onSignOut }: { user: Ses
         <h1>Change your password</h1>
         <p className="muted">Signed in as {user.username}. You must choose a new password before continuing.</p>
         {error && <Alert>{error}</Alert>}
-        <PasswordFields {...{ current, next, confirm, setCurrent, setNext, setConfirm }} />
+        <PasswordFields {...{ current, next, confirm, setCurrent, setNext, setConfirm, minLength }} />
         <button className="btn btn-primary btn-block" type="submit" disabled={busy || !current || !next} data-testid="new-password-submit">{busy && <Spinner />} Change password</button>
         <button className="btn btn-quiet btn-block" type="button" onClick={onSignOut}>Sign out</button>
     </AuthFrame>
   );
 }
 
-export function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
+export function ChangePasswordDialog({ onClose, minLength }: { onClose: () => void; minLength: number }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -108,12 +108,12 @@ export function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
   return (
     <ActionDialog title="Change password" submitLabel="Change password" onClose={() => onClose()} disabled={!current || !next || done}
       run={async () => {
-        const v = validate(next, confirm);
+        const v = validate(next, confirm, minLength);
         if (v) throw new Error(v);
         await api("POST", "/api/auth/password", { currentPassword: current, newPassword: next });
         setDone(true);
       }}>
-      <PasswordFields {...{ current, next, confirm, setCurrent, setNext, setConfirm }} />
+      <PasswordFields {...{ current, next, confirm, setCurrent, setNext, setConfirm, minLength }} />
     </ActionDialog>
   );
 }

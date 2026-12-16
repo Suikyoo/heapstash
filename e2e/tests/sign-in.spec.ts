@@ -1,6 +1,7 @@
 import { test, expect } from "../fixtures.js";
 import type { Page } from "@playwright/test";
 
+const MIN_PASSWORD = Number(process.env.MIN_PASSWORD_LENGTH ?? 12); // same variable compose passes to the API
 const DARK_CANVAS = "rgb(29, 29, 27)";
 const LIGHT_CANVAS = "rgb(253, 253, 251)";
 
@@ -84,7 +85,7 @@ test.describe("required password change", () => {
     await signIn(page, user.username, user.password);
 
     await expect(page.getByRole("heading", { name: "Change your password" })).toBeVisible();
-    await expect(page.getByText(/at least 12 characters/i)).toBeVisible();
+    await expect(page.getByText(new RegExp(`at least ${MIN_PASSWORD} characters`, "i"))).toBeVisible();
     await expect(page.getByRole("navigation")).toHaveCount(0);
     await expect(page.getByLabel(/sftp|private key|passphrase/i)).toHaveCount(0);
 
@@ -98,7 +99,7 @@ test.describe("required password change", () => {
     await next.fill("short");
     await confirm.fill("short");
     await page.getByRole("button", { name: "Change password" }).click();
-    await expect(page.getByRole("alert")).toContainText("at least 12 characters");
+    await expect(page.getByRole("alert")).toContainText(`at least ${MIN_PASSWORD} characters`);
 
     await next.fill("a-long-enough-password");
     await confirm.fill("a-different-password");

@@ -32,8 +32,8 @@ export function App() {
   if (state.phase === "out") return <LoginScreen notice={state.notice} onSignedIn={(session) => setState({ phase: "in", session })} />;
   const { user } = state.session;
   if (user.mustChangePassword) {
-    return <ForcedPasswordChange user={user} onSignOut={signOut}
+    return <ForcedPasswordChange user={user} minLength={state.session.minPasswordLength} onSignOut={signOut}
       onChanged={() => setState({ phase: "in", session: { ...state.session, user: { ...user, mustChangePassword: false } } })} />;
   }
-  return <Shell user={user} onSignOut={signOut} />;
+  return <Shell user={user} minPasswordLength={state.session.minPasswordLength} onSignOut={signOut} />;
 }

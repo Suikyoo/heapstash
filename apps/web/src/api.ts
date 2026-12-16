@@ -12,7 +12,7 @@ export class ApiError extends Error {
 }
 
 export type SessionUser = { id: string; username: string; isAdmin: boolean; mustChangePassword: boolean };
-export type Session = { user: SessionUser; csrfToken: string };
+export type Session = { user: SessionUser; csrfToken: string; minPasswordLength: number };
 export type Level = "read-only" | "read-write";
 export type Connection = {
   id: string; name: string; host: string; port: number; username: string; rootPath: string;

@@ -138,3 +138,30 @@ describe("idle expiry", () => {
 });
 
 void inject;
+
+describe("session cookie lifetime and password policy", () => {
+  test("cookie Max-Age follows the idle window, refreshes while in use, and logout clears it with matching attributes", async () => {
+    const h2 = await startHarness({ sessionIdleMs: 7 * 24 * 3600 * 1000 });
+    const login = await h2.client().login("admin", BOOTSTRAP_PASSWORD);
+    expect(login.cookies.find(c => c.name === "session")!.maxAge).toBe(7 * 24 * 3600);
+    const c = await h2.admin();
+    const refreshed = (await c.get("/api/auth/session")).cookies.find(x => x.name === "session")!;
+    expect(refreshed).toMatchObject({ maxAge: 7 * 24 * 3600, httpOnly: true, sameSite: "Lax", path: "/" });
+    const out = (await c.post("/api/auth/logout")).cookies.filter(x => x.name === "session");
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ value: "", httpOnly: true, sameSite: "Lax", path: "/" });
+    expect(out[0].expires!.getTime()).toBeLessThan(Date.now());
+    await h2.close();
+  });
+
+  test("MIN_PASSWORD_LENGTH is read from the environment and reported in the session payload", async () => {
+    expect(loadConfig({}).minPasswordLength).toBe(12);
+    expect(loadConfig({ MIN_PASSWORD_LENGTH: "8" }).minPasswordLength).toBe(8);
+    const h2 = await startHarness({ minPasswordLength: 8 });
+    const c = await h2.admin();
+    expect((await c.get("/api/auth/session")).json().minPasswordLength).toBe(8);
+    expect((await c.post("/api/auth/password", { currentPassword: ADMIN_PASSWORD, newPassword: "short" })).json().code).toBe("WEAK_PASSWORD");
+    expect((await c.post("/api/auth/password", { currentPassword: ADMIN_PASSWORD, newPassword: "eightlen" })).statusCode).toBe(204);
+    await h2.close();
+  });
+});

@@ -20,7 +20,7 @@ const adminLinks: { section: AdminSection; label: string; icon: typeof Server }[
   { section: "audit", label: "Audit log", icon: ScrollText },
 ];
 
-export function Shell({ user, onSignOut }: { user: SessionUser; onSignOut: () => void }) {
+export function Shell({ user, minPasswordLength, onSignOut }: { user: SessionUser; minPasswordLength: number; onSignOut: () => void }) {
   const route = useRoute();
   const [conns, setConns] = useState<Connection[] | null>(null);
   const [connError, setConnError] = useState<string | null>(null);
@@ -48,7 +48,7 @@ export function Shell({ user, onSignOut }: { user: SessionUser; onSignOut: () =>
     }
   } else if (route.kind === "admin" && user.isAdmin) {
     main = route.section === "connections" ? <ConnectionsPage onChanged={reload} />
-      : route.section === "users" ? <UsersPage self={user} />
+      : route.section === "users" ? <UsersPage self={user} minPasswordLength={minPasswordLength} />
       : route.section === "access" ? <AccessPage onChanged={reload} />
       : <AuditPage />;
   } else {
@@ -114,7 +114,7 @@ export function Shell({ user, onSignOut }: { user: SessionUser; onSignOut: () =>
       </aside>
       <main className="main">{main}</main>
       <TransfersPanel />
-      {pwOpen && <ChangePasswordDialog onClose={() => setPwOpen(false)} />}
+      {pwOpen && <ChangePasswordDialog minLength={minPasswordLength} onClose={() => setPwOpen(false)} />}
     </div>
   );
 }

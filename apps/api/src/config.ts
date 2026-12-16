@@ -49,7 +49,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     previewMaxBytes: 5 * 1024 * 1024,
     adminUsername: env.ADMIN_USERNAME || undefined,
     adminBootstrapPassword: env.ADMIN_BOOTSTRAP_PASSWORD || undefined,
-    minPasswordLength: 12,
+    minPasswordLength: Math.floor(num(env.MIN_PASSWORD_LENGTH, 12)),
     trustProxyHops: Number.isInteger(Number(env.TRUST_PROXY_HOPS)) && env.TRUST_PROXY_HOPS ? Number(env.TRUST_PROXY_HOPS) : 1,
   };
 }
