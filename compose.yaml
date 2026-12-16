@@ -1,11 +1,14 @@
 # Heapstash — SFTP web drive.
-#   docker compose up -d                       web + api + postgres  (http://localhost:8080)
+#   docker compose up -d                       web + api + postgres  (http://localhost:${WEB_PORT:-8080}; this host publishes 3838)
 #   docker compose --profile dev up -d         + demo SFTP server (host sftp-demo, user demo / password demo, folder /upload)
 #   docker compose --profile https up -d       + Caddy TLS proxy on :443 (set SITE_ADDRESS, COOKIE_SECURE=true, TRUST_PROXY_HOPS=2)
 # Required: MASTER_KEY_FILE (32 raw bytes) and, on first boot, ADMIN_USERNAME + ADMIN_BOOTSTRAP_PASSWORD. See README.md.
+# WEB_PORT selects the published host port of web (default 8080). Behind a TLS proxy or a tunnel, do not publish it at all.
+name: heapstash
 services:
   postgres:
     image: postgres:17-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_DB: heapstash
       POSTGRES_USER: heapstash
@@ -22,6 +25,7 @@ services:
     build:
       context: .
       dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
     environment:
       DATABASE_URL: postgres://heapstash:${POSTGRES_PASSWORD:-heapstash-dev}@postgres:5432/heapstash
       MASTER_KEY_FILE: /run/secrets/master_key
@@ -35,6 +39,9 @@ services:
       ZIP_CAP_BYTES: ${ZIP_CAP_BYTES:-5368709120}
     secrets:
       - master_key
+    # Lets a Connection reach an SFTP server running on the Docker host itself: use host "host.docker.internal".
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy
@@ -48,6 +55,7 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
     depends_on:
       api:
         condition: service_healthy
