@@ -30,7 +30,8 @@ Edit `.env`:
 | `ADMIN_USERNAME`, `ADMIN_BOOTSTRAP_PASSWORD` | first start only | Seeds the first Admin when the database has no Users. The Admin must change this password at first sign-in. Min `MIN_PASSWORD_LENGTH` characters (default 12). Ignored afterwards. |
 | `POSTGRES_PASSWORD` | yes in production | Defaults to `heapstash-dev`. Set a real value before the first start: changing it later does not change an existing database. |
 | `WEB_BASE_PATH` | no | Sub-path the app is served under, baked into the bundle at build time. Default `/` (domain root). Set `/heapstash` to match the LAN hub route; rebuild after changing it. |
-| `SITE_ADDRESS`, `COOKIE_SECURE`, `TRUST_PROXY_HOPS` | HTTPS profile | See step 3. |
+| `TRUST_PROXY_HOPS` | no | Proxies in front of the API that append `X-Forwarded-For`. Default 2, correct for both fronts: LAN hub then `web` nginx, or Caddy then `web` nginx. Wrong values corrupt the audit log and the per-IP login limiter. |
+| `SITE_ADDRESS`, `COOKIE_SECURE` | HTTPS profile | See step 3. |
 | `SESSION_IDLE_MINUTES` | no | Default 30. Sign-in idle window. The session cookie's Max-Age follows it and is refreshed on each request, so a long value (for example 10080 for 7 days) also survives a browser restart. There is no absolute session cap. |
 | `LOGIN_MAX_FAILURES`, `LOGIN_WINDOW_MINUTES` | no | Defaults 5 failures per username (4x per IP) inside 15 minutes, then 429. |
 | `UPLOAD_MAX_BYTES`, `ZIP_CAP_BYTES` | no | Defaults 2 GiB per upload, 5 GiB per zip download. |
@@ -52,25 +53,28 @@ curl -fsS http://localhost/heapstash/api/health
 
 Open `http://<host>/heapstash/`, sign in with `ADMIN_USERNAME` and `ADMIN_BOOTSTRAP_PASSWORD`, and set a new password when prompted.
 
-The hub needs a route for this stack. In `~/compose/sailor/nginx.conf`, alongside the existing ones:
+The hub needs a route for this stack. Its routes are generated from a manifest, not hand-written, so add to `~/compose/sailor/apps.toml`:
 
-```nginx
-location = /heapstash { return 301 /heapstash/; }
-location /heapstash/ {
-    set $up_heapstash heapstash:80;
-    rewrite ^/heapstash/(.*)$ /$1 break;
-    proxy_set_header X-Forwarded-Prefix /heapstash;
-    proxy_pass http://$up_heapstash;
-}
+```toml
+[apps.heapstash]
+blurb    = "SFTP web drive"
+upstream = "heapstash:80"
+strip    = true
 ```
 
-Then `cd ~/compose/sailor && ./apply`. The prefix is stripped before the request reaches the container, which is why the app must be *built* with `WEB_BASE_PATH=/heapstash`: the bundle emits its asset and API URLs under the prefix, and the hub removes it on the way in. `e2e/subpath-proxy.conf` mirrors this block; keep the two in step.
+Then `cd ~/compose/sailor && ./apply`. `strip = true` is what makes the hub remove the `/heapstash` prefix before proxying, which is why the app must be *built* with `WEB_BASE_PATH=/heapstash`: the bundle emits its asset and API URLs under the prefix, and the hub takes it off on the way in. Do not hand-edit the hub's `nginx.conf` — `./apply` regenerates the routes and your edit is lost.
+
+Two things that file does own, and that this app needs: `client_max_body_size` must be at least 2 GiB to match `UPLOAD_MAX_BYTES` (it ships smaller), and buffering must stay off with hour-long timeouts, or large uploads and zip downloads break at the hub rather than in Heapstash.
+
+`e2e/subpath-proxy.conf` stands in for the generated route during tests. It must keep matching three things: the prefix, the `rewrite ... break` that strips it, and the `heapstash:80` upstream alias. It deliberately does not mirror the hub's shared settings.
 
 Plain HTTP is for LAN use only. Browsers will send the session cookie unencrypted.
 
 ## 3. Production: HTTPS
 
-1. In `.env` set `SITE_ADDRESS=drive.example.com` (DNS must point at the host and ports 80 and 443 must be reachable for certificate issuance), `COOKIE_SECURE=true`, `TRUST_PROXY_HOPS=2` (Caddy, then nginx).
+1. In `.env` set `SITE_ADDRESS=drive.example.com` (DNS must point at the host and ports 80 and 443 must be reachable for certificate issuance) and `COOKIE_SECURE=true`. `TRUST_PROXY_HOPS` already defaults to 2 (Caddy, then nginx).
+
+   This profile needs `web` off the LAN hub's network: `compose.yaml` puts `web` on the external `local-net`, so on a host without the hub stack, plain `up` fails before Caddy is considered. Drop that `networks` entry, or point it at whatever network fronts the host.
 2. Start with the profile:
 
    ```sh
@@ -149,4 +153,4 @@ Back up the database and `secrets/master_key` together; either alone is not enou
 
 ## 7. Verify a deployment
 
-Smoke check by hand: sign in, change password, add and trust a Connection, grant yourself access, upload a file, download it, delete it. The automated browser suite (`e2e/`, see README) covers sign-in and the sub-path deployment, and must never target a live stack, because it creates Users.
+Smoke check by hand: sign in, change password, add and trust a Connection, grant yourself access, upload a file, download it, delete it. The automated browser suite (`e2e/`, see README) covers sign-in and the sub-path deployment, and must never target a live stack, because it creates Users. It does not browse a Connection's Entries, under a prefix or otherwise: the download, upload and preview URLs are built the same way as the calls it does cover, but no test exercises them, so the hand smoke check above is the only thing that does.

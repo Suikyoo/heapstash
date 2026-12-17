@@ -1,4 +1,4 @@
-import { test, expect } from "../fixtures.js";
+import { test, expect, signIn } from "../fixtures.js";
 import type { Page } from "@playwright/test";
 
 const MIN_PASSWORD = Number(process.env.MIN_PASSWORD_LENGTH ?? 12); // same variable compose passes to the API
@@ -8,12 +8,6 @@ const LIGHT_CANVAS = "rgb(253, 253, 251)";
 const canvas = (page: Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 const noHorizontalScroll = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
-
-async function signIn(page: Page, username: string, password: string) {
-  await page.getByLabel("Username").fill(username);
-  await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
-}
 
 test.describe("sign-in", () => {
   test("rejects an unknown User with an actionable error and keeps the form usable", async ({ page }) => {

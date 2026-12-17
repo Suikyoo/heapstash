@@ -7,6 +7,12 @@
 #      prefix the way the LAN hub does, so the sub-path build cannot silently regress.
 services:
   web:
+    # Pinned, not inherited: compose reads the repo-root .env, so a deployment that sets
+    # WEB_BASE_PATH=/heapstash would otherwise build this image under the prefix too and
+    # take the root-base tests down with it.
+    build:
+      args:
+        WEB_BASE_PATH: "/"
     ports:
       - "${WEB_PORT:-18181}:80"
 

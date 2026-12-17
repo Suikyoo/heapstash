@@ -1,14 +1,15 @@
-import { test, expect } from "../fixtures.js";
-import type { Page } from "@playwright/test";
+import { test, expect, signIn } from "../fixtures.js";
+import { SUBPATH_BASE_URL } from "../stack.js";
 
-// This project's baseURL is the sub-path itself (".../heapstash/"), so navigations
-// are relative to it: "./" is the app root as the LAN hub serves it.
+// This project's baseURL is the sub-path itself, so navigations are relative to it:
+// "./" is the app root as the LAN hub serves it. The prefix is derived from that one
+// setting rather than written out, so pointing E2E_SUBPATH_BASE_URL at another route
+// moves the assertions with it.
+const PREFIX = new URL(SUBPATH_BASE_URL).pathname;
 
-async function signIn(page: Page, username: string, password: string) {
-  await page.getByLabel("Username").fill(username);
-  await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
-}
+// Chromium probes /favicon.ico at the origin root, outside the prefix, and the app
+// declares no icon. That 404 is the proxy behaving correctly, not a routing failure.
+const incidental = (pathname: string) => pathname === "/favicon.ico";
 
 test.describe("sub-path deployment", () => {
   test("a User signs in behind a prefix-stripping proxy with nothing failing to load", async ({ page, newUser }) => {
@@ -18,7 +19,9 @@ test.describe("sub-path deployment", () => {
     // discovers nobody is signed in yet.
     const unrouted: string[] = [];
     page.on("response", (r) => {
-      if (r.status() === 404 || r.status() >= 500) unrouted.push(`${r.status()} ${new URL(r.url()).pathname}`);
+      const { pathname } = new URL(r.url());
+      if (incidental(pathname)) return;
+      if (r.status() === 404 || r.status() >= 500) unrouted.push(`${r.status()} ${pathname}`);
     });
 
     await page.goto("./");
@@ -32,7 +35,9 @@ test.describe("sub-path deployment", () => {
   test("emits every asset under the configured base path", async ({ page }) => {
     const assets: string[] = [];
     page.on("request", (r) => {
-      if (["script", "stylesheet", "font", "image"].includes(r.resourceType())) assets.push(new URL(r.url()).pathname);
+      const { pathname } = new URL(r.url());
+      if (incidental(pathname)) return;
+      if (["script", "stylesheet", "font", "image"].includes(r.resourceType())) assets.push(pathname);
     });
 
     await page.goto("./");
@@ -40,7 +45,7 @@ test.describe("sub-path deployment", () => {
     await page.evaluate(() => document.fonts.ready);
 
     expect(assets.length).toBeGreaterThan(0);
-    expect(assets.filter((p) => !p.startsWith("/heapstash/"))).toEqual([]);
+    expect(assets.filter((p) => !p.startsWith(PREFIX))).toEqual([]);
   });
 
   test("sends every API request under the configured base path", async ({ page, newUser }) => {
@@ -56,8 +61,8 @@ test.describe("sub-path deployment", () => {
     // Signing in settles into the shell, which lists the User's Connections.
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
 
-    expect(calls).toContain("/heapstash/api/auth/login");
-    expect(calls).toContain("/heapstash/api/connections");
-    expect(calls.filter((p) => !p.startsWith("/heapstash/api/"))).toEqual([]);
+    expect(calls).toContain(`${PREFIX}api/auth/login`);
+    expect(calls).toContain(`${PREFIX}api/connections`);
+    expect(calls.filter((p) => !p.startsWith(`${PREFIX}api/`))).toEqual([]);
   });
 });

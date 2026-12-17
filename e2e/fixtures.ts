@@ -1,4 +1,4 @@
-import { test as base, expect, request, type APIRequestContext } from "@playwright/test";
+import { test as base, expect, request, type APIRequestContext, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import { ADMIN } from "./stack.js";
 import { BASE_URL } from "./stack.js";
@@ -52,5 +52,12 @@ export const test = base.extend<{ admin: Client; newUser: (opts?: { settled?: bo
     });
   },
 });
+
+/** Fills the sign-in form and submits it. The form is the same at the domain root and under a prefix. */
+export async function signIn(page: Page, username: string, password: string) {
+  await page.getByLabel("Username").fill(username);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+}
 
 export { expect };
