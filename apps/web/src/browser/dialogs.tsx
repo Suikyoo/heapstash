@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronRight, Download, Folder } from "lucide-react";
-import { api, connUrl, errorMessage, joinPath, parentPath, q, type Connection, type Entry, type Listing } from "../api";
+import { api, apiUrl, connUrl, errorMessage, joinPath, parentPath, q, type Connection, type Entry, type Listing } from "../api";
 import { ActionDialog, Alert, Dialog, Field, Spinner } from "../components/ui";
 import { extOf, formatSize } from "../format";
 import { useAsync } from "../hooks";
@@ -109,7 +109,7 @@ export function previewKind(e: Entry): "image" | "pdf" | "text" | null {
 export function PreviewDialog({ conn, path, entry, onClose, onDownload }: { conn: Connection; path: string; entry: Entry; onClose: () => void; onDownload: () => void }) {
   const kind = previewKind(entry);
   const tooBig = (entry.size ?? 0) > PREVIEW_MAX;
-  const url = connUrl(conn.id, "/preview") + q({ path: joinPath(path, entry.name) });
+  const url = apiUrl(connUrl(conn.id, "/preview") + q({ path: joinPath(path, entry.name) }));
   const [problem, setProblem] = useState<string | null>(
     !kind ? "This file type can’t be previewed." : tooBig ? `This file is larger than ${formatSize(PREVIEW_MAX)} and can’t be previewed.` : null,
   );

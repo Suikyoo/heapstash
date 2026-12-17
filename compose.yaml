@@ -1,9 +1,11 @@
 # Heapstash — SFTP web drive.
-#   docker compose up -d                       web + api + postgres  (http://localhost:${WEB_PORT:-8080}; this host publishes 3838)
+#   docker compose up -d                       web + api + postgres  (reached at http://<host>/heapstash/)
 #   docker compose --profile dev up -d         + demo SFTP server (host sftp-demo, user demo / password demo, folder /upload)
 #   docker compose --profile https up -d       + Caddy TLS proxy on :443 (set SITE_ADDRESS, COOKIE_SECURE=true, TRUST_PROXY_HOPS=2)
 # Required: MASTER_KEY_FILE (32 raw bytes) and, on first boot, ADMIN_USERNAME + ADMIN_BOOTSTRAP_PASSWORD. See README.md.
-# WEB_PORT selects the published host port of web (default 8080). Behind a TLS proxy or a tunnel, do not publish it at all.
+# The web service publishes no host port. On the LAN it is reached only through the reverse proxy in
+# ~/compose/sailor, which owns the external "local-net" network and serves this stack at /heapstash/;
+# web joins that network as "heapstash". Build with WEB_BASE_PATH=/heapstash to match (see .env.example).
 name: heapstash
 services:
   postgres:
@@ -60,12 +62,19 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+      args:
+        # Sub-path the app is served under, baked into the bundle. Rebuild after changing it.
+        WEB_BASE_PATH: ${WEB_BASE_PATH:-/}
     restart: unless-stopped
     depends_on:
       api:
         condition: service_healthy
-    ports:
-      - "${WEB_PORT:-8080}:80"
+    # No published host port: the LAN hub is the single front door to this machine.
+    networks:
+      default:
+      local-net:
+        aliases:
+          - heapstash
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1/api/health"]
       interval: 10s
@@ -80,7 +89,8 @@ services:
     ports:
       - "127.0.0.1:2222:22"
 
-  # TLS-terminating proxy. Never expose the plain-HTTP web port when using this with COOKIE_SECURE=true.
+  # TLS-terminating proxy for the public deployment, serving the app at the domain root.
+  # Build with WEB_BASE_PATH unset (or "/") when using this profile, not the LAN sub-path.
   caddy:
     image: caddy:2-alpine
     profiles: ["https"]
@@ -96,6 +106,12 @@ services:
     depends_on:
       web:
         condition: service_healthy
+
+networks:
+  # Owned by the reverse-proxy stack at ~/compose/sailor; bring that up first. The hub
+  # resolves this stack by its alias, so do not create or publish anything for it here.
+  local-net:
+    external: true
 
 volumes:
   postgres-data:

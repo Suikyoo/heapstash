@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { connUrl, getCsrfToken, notifyUnauthorized, q } from "../api";
+import { apiUrl, connUrl, getCsrfToken, notifyUnauthorized, q } from "../api";
 
 export type UploadState = "queued" | "uploading" | "conflict" | "done" | "failed" | "cancelled" | "skipped";
 export type UploadJob = {
@@ -54,7 +54,7 @@ function start(job: UploadJob) {
   const xhr = new XMLHttpRequest();
   xhrs.set(job.id, xhr);
   const url = connUrl(job.connectionId, "/upload") + q({ path: job.folder, name: job.name, conflict: modes.get(job.id) ?? "fail" });
-  xhr.open("POST", url);
+  xhr.open("POST", apiUrl(url));
   xhr.setRequestHeader("x-csrf-token", getCsrfToken());
   xhr.setRequestHeader("content-type", "application/octet-stream");
   xhr.upload.onprogress = (e) => { if (e.lengthComputable) patch(job.id, { loaded: e.loaded }); };

@@ -10,14 +10,15 @@ Full deployment runbook (HTTPS, operations, backup, troubleshooting): [docs/depl
 mkdir secrets
 node -e "require('fs').writeFileSync('secrets/master_key', require('crypto').randomBytes(32))"   # back this file up separately
 cp .env.example .env                                                                              # set ADMIN_*, POSTGRES_PASSWORD
-docker compose up -d --build                                                                      # http://localhost:8080
+docker compose up -d --build                                                                      # http://<host>/heapstash/
 ```
 
 - First start seeds the Admin from `ADMIN_USERNAME` / `ADMIN_BOOTSTRAP_PASSWORD` (only when no Users exist) and forces a password change at first sign-in. The API refuses to start without a readable 32-byte master key, or without bootstrap credentials on an empty database.
 - Migrations (`apps/api/src/db/migrations`) are applied automatically at start under an advisory lock.
 - `docker compose --profile dev up -d` adds a demo SFTP server (`sftp-demo:22`, user `demo`, password `demo`, root path `/upload`).
-- `docker compose --profile https up -d` adds Caddy on :443 with long timeouts and unbuffered streaming. Set `SITE_ADDRESS`, `COOKIE_SECURE=true`, `TRUST_PROXY_HOPS=2` and do not use the plain-HTTP port.
-- Health: `GET /api/health` (through the web port) or `/health` on the API.
+- The web service publishes no host port. On the LAN it is reached through the reverse proxy at `~/compose/sailor`, which serves it at `http://<host>/heapstash/`; `WEB_BASE_PATH` in `.env` must match that route.
+- `docker compose --profile https up -d` adds Caddy on :443 with long timeouts and unbuffered streaming. Set `SITE_ADDRESS`, `COOKIE_SECURE=true`, `TRUST_PROXY_HOPS=2`, and build with `WEB_BASE_PATH=/` since Caddy serves the app at the domain root.
+- Health: `GET /api/health` through whichever front door serves the app, or `/health` on the API.
 
 Losing the master key means every Connection credential must be re-entered.
 

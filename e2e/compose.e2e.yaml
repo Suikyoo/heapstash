@@ -1,0 +1,50 @@
+# e2e-only overlay, layered on compose.yaml by e2e/stack.ts. Relative paths resolve
+# from the repo root (the project directory). It does three things:
+#   1. Keeps "local-net" inside this throwaway project, so an e2e run never joins the
+#      real LAN network and never shadows the live stack's "heapstash" alias on it.
+#   2. Publishes a host port for web, which the deployed stack deliberately does not.
+#   3. Adds a second web image built under a sub-path, behind an nginx that strips the
+#      prefix the way the LAN hub does, so the sub-path build cannot silently regress.
+services:
+  web:
+    ports:
+      - "${WEB_PORT:-18181}:80"
+
+  web-subpath:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        WEB_BASE_PATH: /heapstash
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  subpath-proxy:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    volumes:
+      - ./e2e/subpath-proxy.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "${SUBPATH_PORT:-18182}:80"
+    depends_on:
+      web-subpath:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/heapstash/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+networks:
+  # Overrides the external LAN network in compose.yaml with a disposable one owned by
+  # this project, torn down with `compose down -v`.
+  local-net:
+    external: false
+    name: heapstash-e2e_local-net

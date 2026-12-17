@@ -8,7 +8,7 @@ Runbook for a person or agent deploying Heapstash with Docker Compose. Everythin
 |---|---|---|
 | `postgres` | `postgres:17-alpine` | App data (Users, Connections, Grants, sessions, audit). Volume `postgres-data`. |
 | `api` | built from `apps/api` | Fastify API on port 3000 (internal only). |
-| `web` | built from `apps/web` | nginx serving the React app and proxying `/api/` to `api`. Published on `WEB_PORT` (default 8080). |
+| `web` | built from `apps/web` | nginx serving the React app and proxying `/api/` to `api`. Publishes no host port; joins the external `local-net` network as `heapstash`. |
 | `caddy` | `caddy:2-alpine` | Optional TLS front (profile `https`), ports 80 and 443. |
 | `sftp-demo` | `atmoz/sftp:alpine` | Optional demo SFTP server (profile `dev`). Not for production. |
 
@@ -29,7 +29,7 @@ Edit `.env`:
 | `MASTER_KEY_FILE` | yes | Path to a file of exactly 32 raw bytes. Mounted as a Docker secret. Encrypts stored Connection credentials (AES-256-GCM). |
 | `ADMIN_USERNAME`, `ADMIN_BOOTSTRAP_PASSWORD` | first start only | Seeds the first Admin when the database has no Users. The Admin must change this password at first sign-in. Min `MIN_PASSWORD_LENGTH` characters (default 12). Ignored afterwards. |
 | `POSTGRES_PASSWORD` | yes in production | Defaults to `heapstash-dev`. Set a real value before the first start: changing it later does not change an existing database. |
-| `WEB_PORT` | no | Host port for plain HTTP. Default 8080. |
+| `WEB_BASE_PATH` | no | Sub-path the app is served under, baked into the bundle at build time. Default `/` (domain root). Set `/heapstash` to match the LAN hub route; rebuild after changing it. |
 | `SITE_ADDRESS`, `COOKIE_SECURE`, `TRUST_PROXY_HOPS` | HTTPS profile | See step 3. |
 | `SESSION_IDLE_MINUTES` | no | Default 30. Sign-in idle window. The session cookie's Max-Age follows it and is refreshed on each request, so a long value (for example 10080 for 7 days) also survives a browser restart. There is no absolute session cap. |
 | `LOGIN_MAX_FAILURES`, `LOGIN_WINDOW_MINUTES` | no | Defaults 5 failures per username (4x per IP) inside 15 minutes, then 429. |
@@ -41,16 +41,32 @@ Edit `.env`:
 
 ## 2. Start (plain HTTP)
 
+The hub that fronts this stack (`~/compose/sailor`) owns the external `local-net` network, so bring it up first; `web` joins that network as `heapstash` and publishes no host port of its own.
+
 ```sh
 docker compose up -d --build --wait
-curl -fsS http://localhost:8080/api/health
+curl -fsS http://localhost/heapstash/api/health
 ```
 
 `--wait` returns when `postgres`, `api` and `web` report healthy. The API refuses to start if the master key is unreadable or not 32 bytes, or if the database is empty and `ADMIN_*` is unset. Migrations apply automatically at start.
 
-Open `http://localhost:8080`, sign in with `ADMIN_USERNAME` and `ADMIN_BOOTSTRAP_PASSWORD`, and set a new password when prompted.
+Open `http://<host>/heapstash/`, sign in with `ADMIN_USERNAME` and `ADMIN_BOOTSTRAP_PASSWORD`, and set a new password when prompted.
 
-Plain HTTP is for local use only. Browsers will send the session cookie unencrypted.
+The hub needs a route for this stack. In `~/compose/sailor/nginx.conf`, alongside the existing ones:
+
+```nginx
+location = /heapstash { return 301 /heapstash/; }
+location /heapstash/ {
+    set $up_heapstash heapstash:80;
+    rewrite ^/heapstash/(.*)$ /$1 break;
+    proxy_set_header X-Forwarded-Prefix /heapstash;
+    proxy_pass http://$up_heapstash;
+}
+```
+
+Then `cd ~/compose/sailor && ./apply`. The prefix is stripped before the request reaches the container, which is why the app must be *built* with `WEB_BASE_PATH=/heapstash`: the bundle emits its asset and API URLs under the prefix, and the hub removes it on the way in. `e2e/subpath-proxy.conf` mirrors this block; keep the two in step.
+
+Plain HTTP is for LAN use only. Browsers will send the session cookie unencrypted.
 
 ## 3. Production: HTTPS
 
@@ -61,7 +77,7 @@ Plain HTTP is for local use only. Browsers will send the session cookie unencryp
    docker compose --profile https up -d --build --wait
    curl -fsS https://drive.example.com/api/health
    ```
-3. Do not expose `WEB_PORT` publicly. Bind it to loopback by changing the `web.ports` entry in `compose.yaml` to `"127.0.0.1:${WEB_PORT:-8080}:80"`, or remove the `ports` entry altogether. With `COOKIE_SECURE=true` the plain-HTTP port cannot sign in anyway, but keep it closed.
+3. Build with `WEB_BASE_PATH=/` (or leave it unset): Caddy serves the app at the domain root, not under the LAN sub-path. The `web` service publishes no host port, so there is no plain-HTTP port to close — but if you ever add one back, read this first.
 
    **A host firewall does not close a published port.** Publishing `3838:80` makes Docker write a DNAT rule in the `nat` table's PREROUTING chain that rewrites the destination to the container's address before routing. The packet is then transit traffic and traverses FORWARD, where Docker installs its own ACCEPT rules — it never enters INPUT, which is the only chain a typical host firewall filters. Verified on a NixOS host: with `networking.firewall.allowedTCPPorts` not yet containing 3838, the published port answered on every interface, including the LAN and Tailscale addresses. The same applies to ufw and firewalld unless you add rules to Docker's `DOCKER-USER` chain. **The port binding is the access control, not the firewall.**
 4. Caddy is configured in `deploy/Caddyfile` for 2 GiB bodies, 2 h body timeouts and unbuffered streaming. Certificates persist in volume `caddy-data`. With `SITE_ADDRESS=localhost` Caddy uses its own internal CA, so browsers warn.
@@ -72,8 +88,8 @@ If you front Heapstash with your own proxy instead of Caddy, set `TRUST_PROXY_HO
 
 To publish through a tunnel (Cloudflare Tunnel, Tailscale Funnel, or any proxy on its own Docker network), skip the `https` profile: the tunnel terminates TLS, so Caddy is redundant.
 
-1. Remove the `ports` entry from the `web` service. The tunnel reaches `web` over a shared Docker network by service name or alias, so no host port is needed — and per the warning in step 3, leaving it published is what actually exposes the plain-HTTP port, firewall or not.
-2. Attach `web` to the tunnel's network:
+1. `web` already publishes no host port, so there is nothing to remove — and per the warning in step 3, a published port is what actually exposes plain HTTP, firewall or not.
+2. Point `web` at the tunnel's network instead of the LAN hub's, by editing the `local-net` entry in `compose.yaml`:
 
    ```yaml
    web:
@@ -87,10 +103,10 @@ To publish through a tunnel (Cloudflare Tunnel, Tailscale Funnel, or any proxy o
        external: true
    ```
 
-   Point the tunnel's ingress at `http://heapstash:80`. Keep `default` in the list: naming any network replaces the implicit default, and dropping it cuts `web` off from `api`.
+   Point the tunnel's ingress at `http://heapstash:80`. Keep `default` in the list: naming any network replaces the implicit default, and dropping it cuts `web` off from `api`. A tunnel usually serves the app at a domain root, so build with `WEB_BASE_PATH=/`.
 3. In `.env` set `COOKIE_SECURE=true`. The tunnel serves HTTPS, so the session cookie must be `Secure`; leaving it `false` ships the cookie in the clear to anyone on the path.
 4. Set `TRUST_PROXY_HOPS` to the number of proxies **in front of the API that append `X-Forwarded-For`** — the tunnel daemon and the `web` nginx are two, but an edge network ahead of the daemon may add another. Do not guess: sign in, then check Administration, Audit log. The login row must show the real client address. A Docker bridge address (`172.x`) means the value is too low; an address a client could have spoofed means it is too high. Rate limiting and the audit trail are both only as honest as this number.
-5. Confirm the plain-HTTP port is gone: `docker compose ps` must show no `0.0.0.0:...->80/tcp` mapping for `web`.
+5. Confirm no host port crept back in: `docker compose ps` must show no `0.0.0.0:...->80/tcp` mapping for `web`.
 
 Large uploads and zip downloads need the same treatment as any proxy: no request or response buffering, bodies of at least 2 GiB, and timeouts of at least an hour. Cloudflare Tunnel streams by default, but the free plan caps request bodies at 100 MB, which is below this app's 2 GiB upload target — lower `UPLOAD_MAX_BYTES` to match, or expect large uploads to fail at the edge rather than in Heapstash.
 
@@ -125,11 +141,12 @@ Back up the database and `secrets/master_key` together; either alone is not enou
 | `api` exits: "Master key file must contain exactly 32 raw bytes" | File was written as text or wrong length. Regenerate with the command in step 1 (only safe before any Connection credentials are stored). |
 | `api` exits: bootstrap credentials missing | Empty database and `ADMIN_USERNAME` or `ADMIN_BOOTSTRAP_PASSWORD` unset. Set both, restart. |
 | Cannot sign in after changing `ADMIN_BOOTSTRAP_PASSWORD` | Seeding runs once. The Admin already exists. Use Administration, Users, Reset password from another Admin, or `docker compose down -v` to start empty (destroys data). |
-| Port 8080 already in use | Set `WEB_PORT` in `.env`. |
+| `network local-net declared as external, but could not be found` | The hub stack is down. `cd ~/compose/sailor && docker compose up -d`, then retry. |
+| Assets or API calls 404 under `/heapstash/` | The image was built with the wrong base. Check `WEB_BASE_PATH` in `.env`, then `docker compose up -d --build` — the base is baked in, so a restart alone will not pick it up. |
 | HTTPS sign-in loops back to the form | `COOKIE_SECURE=true` over plain HTTP, or `TRUST_PROXY_HOPS` wrong. Use the HTTPS address. |
 | 429 "Too many failed sign-in attempts" | 5 failures per username (20 per IP) in 15 minutes. Wait 15 minutes. Restarting does not clear it: the limit is counted from the audit log. |
 | Uploads or downloads cut off behind your own proxy | Proxy buffering or timeouts. See step 3. |
 
 ## 7. Verify a deployment
 
-Smoke check by hand: sign in, change password, add and trust a Connection, grant yourself access, upload a file, download it, delete it. The automated browser suite (`e2e/`, see README) covers sign-in only and must never target a live stack, because it creates Users.
+Smoke check by hand: sign in, change password, add and trust a Connection, grant yourself access, upload a file, download it, delete it. The automated browser suite (`e2e/`, see README) covers sign-in and the sub-path deployment, and must never target a live stack, because it creates Users.

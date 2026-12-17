@@ -34,6 +34,13 @@ export type TestResult = {
   pinnedFingerprint?: string | null; code?: string; message?: string;
 };
 
+/**
+ * Resolves an app-relative API path ("/api/...") against the base path the app was
+ * built with, so the same code works at the domain root and under a proxy prefix.
+ * Vite inlines BASE_URL at build time and guarantees the trailing slash.
+ */
+export const apiUrl = (path: string) => import.meta.env.BASE_URL + path.replace(/^\//, "");
+
 let csrfToken = "";
 let unauthorizedHandler: (() => void) | null = null;
 
@@ -50,7 +57,7 @@ export async function api<T = void>(method: string, path: string, body?: unknown
   if (method !== "GET") headers["x-csrf-token"] = csrfToken;
   let res: Response;
   try {
-    res = await fetch(path, {
+    res = await fetch(apiUrl(path), {
       method, headers, credentials: "same-origin", signal: opts.signal,
       body: body === undefined ? undefined : JSON.stringify(body),
     });

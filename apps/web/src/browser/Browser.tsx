@@ -3,7 +3,7 @@ import {
   ArrowDown, ArrowUp, ChevronRight, Download, Eye, File, FileArchive, Folder, FolderInput, FolderOpen, FolderPlus, Link2,
   MoreHorizontal, Pencil, RefreshCw, Trash2, Upload, X,
 } from "lucide-react";
-import { ApiError, api, connUrl, errorMessage, joinPath, q, type Connection, type Entry, type Listing } from "../api";
+import { ApiError, api, apiUrl, connUrl, errorMessage, joinPath, q, type Connection, type Entry, type Listing } from "../api";
 import { Alert, EmptyState, Spinner } from "../components/ui";
 import { ContextMenu, type MenuItem } from "../components/ContextMenu";
 import { formatDate, formatSize } from "../format";
@@ -119,12 +119,12 @@ export function Browser({ conn, path, isAdmin }: { conn: Connection; path: strin
     if (e.kind === "folder") navigate(connHash(conn.id, joinPath(path, e.name)));
     else if (e.kind === "file") { if (previewKind(e)) setDlg({ t: "preview", entry: e }); else download(e); }
   };
-  const download = (e: Entry) => triggerDownload(connUrl(conn.id, "/download") + q({ path: joinPath(path, e.name) }));
+  const download = (e: Entry) => triggerDownload(apiUrl(connUrl(conn.id, "/download") + q({ path: joinPath(path, e.name) })));
   const downloadZip = async (e: Entry) => {
     const query = q({ path: joinPath(path, e.name) });
     try { await api("GET", connUrl(conn.id, "/zip/check") + query); }
     catch (err) { setNotice(errorMessage(err)); return; }
-    triggerDownload(connUrl(conn.id, "/zip") + query);
+    triggerDownload(apiUrl(connUrl(conn.id, "/zip") + query));
   };
 
   async function moveNames(names: string[], dest: string) {
